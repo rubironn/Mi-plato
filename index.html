@@ -41,6 +41,8 @@ dialog::backdrop{background:#0008}
 <script>
 const KEY='miplato-v1';
 const MEALS=['Desayuno','Comida','Cena','Snacks'];
+const BASICS='Arroz blanco crudo,360,7,79,0.7;Arroz cocido,130,2.7,28,0.3;Pasta cruda,360,12,73,1.5;Pasta cocida,155,5.5,31,0.9;Pan blanco,265,9,49,3.2;Pan integral,250,12,43,3.5;Avena (copos),375,13,60,7;Patata cruda,77,2,17,0.1;Pechuga de pollo cruda,110,23,0,1.5;Ternera magra cruda,135,21,0,5;Lomo de cerdo crudo,145,21,0,6;Pavo (pechuga) crudo,105,23,0,1;Salmón crudo,208,20,0,13;Merluza cruda,75,17,0,1;Atún al natural (escurrido),110,25,0,1;Huevo entero,145,12.5,0.7,10;Clara de huevo,48,11,0.7,0.2;Leche entera,63,3.2,4.7,3.6;Leche semidesnatada,46,3.3,4.8,1.6;Yogur natural,62,3.5,4.7,3.3;Queso fresco,175,12,3,13;Queso curado,400,26,1,32;Lentejas cocidas,115,9,20,0.4;Garbanzos cocidos,160,9,27,2.6;Plátano,89,1.1,23,0.3;Manzana,52,0.3,14,0.2;Naranja,47,0.9,12,0.1;Fresas,32,0.7,7.7,0.3;Tomate,18,0.9,3.9,0.2;Lechuga,15,1.4,2.9,0.2;Cebolla,40,1.1,9,0.1;Zanahoria,41,0.9,10,0.2;Brócoli,34,2.8,7,0.4;Calabacín,17,1.2,3,0.3;Pimiento rojo,31,1,6,0.3;Aguacate,160,2,9,15;Aceite de oliva,884,0,0,100;Almendras,580,21,22,50;Nueces,654,15,14,65;Azúcar,400,0,100,0'.split(';').map((l,i)=>{const [name,kcal,p,c,f]=l.split(',');return {id:'b'+i,name,brand:'básico, aprox.',n:{kcal:+kcal,p:+p,c:+c,f:+f}}});
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const empty=()=>({foods:[],diary:{},recipes:[],shop:[],goal:0});
 let db=empty(), tab='dia', day=iso(new Date()), scanner=null;
 try{db=Object.assign(empty(),JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
@@ -103,16 +105,34 @@ function stopScan(){const s=scanner;scanner=null;if(s)s.stop().then(()=>s.clear(
 let onPick=null, onBack=null; // qué hacer con el alimento elegido
 function picker(title,withRecipes){
   open(`<h2>${esc(title)}</h2>
+  <form id="nameForm" class="row"><input id="q" type="search" enterkeyhint="search" placeholder="Buscar por nombre${withRecipes?' (o receta)':''}" autocomplete="off"><button>Buscar</button></form>
+  <div id="res"></div><div id="web"></div>
   <button class="pri full" data-a="scan">Escanear código de barras</button><div id="reader"></div><div id="msg" class="mu"></div>
   <form id="codeForm" class="row"><input name="code" inputmode="numeric" placeholder="o escribe el código" required><button>Buscar</button></form>
-  <button class="full" data-a="manual">Añadir a mano</button>
-  <input id="q" placeholder="Buscar en mis alimentos${withRecipes?' y recetas':''}">
-  <div id="res"></div>`);
-  const fill=q=>{q=q.toLowerCase();
-    const rec=withRecipes?db.recipes.filter(r=>r.name.toLowerCase().includes(q)).map(r=>`<div class="row item" data-a="userec" data-v="${r.id}"><span class="grow">${esc(r.name)}</span><small>receta ›</small></div>`):[];
-    const fd=db.foods.filter(f=>(f.name+' '+f.brand).toLowerCase().includes(q)).slice(0,30).map(f=>`<div class="row item" data-a="usefood" data-v="${f.id}"><span class="grow">${esc(f.name)} <small>${esc(f.brand)}</small></span><small>›</small></div>`);
-    $('#res').innerHTML=rec.concat(fd).join('')};
-  fill('');$('#q').oninput=e=>fill(e.target.value);
+  <button class="full" data-a="manual">Añadir a mano</button>`);
+  const fill=q=>{q=norm(q.trim());
+    const hit=x=>norm(x.name+' '+(x.brand||'')).includes(q);
+    const row=(a,id,name,sub)=>`<div class="row item" data-a="${a}" data-v="${id}"><span class="grow">${esc(name)} <small>${esc(sub)}</small></span><small>›</small></div>`;
+    const rec=withRecipes?db.recipes.filter(hit).map(r=>row('userec',r.id,r.name,'receta')):[];
+    const own=db.foods.filter(hit);
+    const base=q?BASICS.filter(x=>hit({name:x.name})&&!own.some(o=>o.name==x.name)):[];
+    $('#res').innerHTML=rec.concat(own.concat(base).slice(0,30).map(f=>row('usefood',f.id,f.name,f.brand))).join('')};
+  fill('');$('#q').oninput=e=>{$('#web').innerHTML='';fill(e.target.value)};
+  $('#nameForm').onsubmit=e=>{e.preventDefault();$('#q').blur();search($('#q').value.trim())};
+}
+let found=[];
+async function search(q){
+  const box=$('#web');if(q.length<2)return;
+  box.innerHTML='<p class="mu">Buscando en Open Food Facts…</p>';
+  try{
+    const r=await fetch('https://es.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=20&sort_by=unique_scans_n&fields=code,product_name,product_name_es,brands,nutriments,serving_quantity&search_terms='+encodeURIComponent(q));
+    if(!r.ok)throw 0;
+    const j=await r.json();
+    if(!box.isConnected||$('#q').value.trim()!=q)return;
+    found=(j.products||[]).map((p,i)=>{const n=p.nutriments||{};return {id:'w'+i,code:p.code,name:p.product_name_es||p.product_name,brand:String(p.brands||''),serving:num(p.serving_quantity),
+      n:{kcal:n['energy-kcal_100g'],p:n.proteins_100g,c:n.carbohydrates_100g,f:n.fat_100g}}}).filter(f=>f.name&&Object.values(f.n).every(v=>v!==undefined));
+    box.innerHTML=found.map(f=>`<div class="row item" data-a="useweb" data-v="${f.id}"><span class="grow">${esc(f.name)} <small>${esc(f.brand)}</small></span><small>${R(f.n.kcal)} kcal/100 g ›</small></div>`).join('')||'<p class="mu">Sin resultados. Prueba con otro nombre o añádelo a mano.</p>';
+  }catch(e){if(box.isConnected)box.innerHTML='<p class="mu">La búsqueda en internet no ha respondido. Espera un minuto, o escanea el código.</p>'}
 }
 async function scan(){
   const msg=$('#msg');
@@ -226,7 +246,8 @@ document.addEventListener('click',ev=>{
   else if(a=='close'){const back=onBack;if(back&&back!==close){onBack=close;back()}else close()}
   else if(a=='scan')scan();
   else if(a=='manual')foodForm();
-  else if(a=='usefood')amount(db.foods.find(f=>f.id==v));
+  else if(a=='usefood')amount(db.foods.find(f=>f.id==v)||keep({...BASICS.find(f=>f.id==v),id:null}));
+  else if(a=='useweb')amount(keep({...found.find(f=>f.id==v),id:null}));
   else if(a=='userec')useRecipe(db.recipes.find(r=>r.id==v));
   else if(a=='gen')generate();
   else if(a=='delshop'){db.shop=db.shop.filter(i=>i.id!=v);save();render()}
