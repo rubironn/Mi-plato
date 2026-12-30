@@ -27,7 +27,9 @@ button.full{width:100%;margin-top:8px}
 .tot{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;gap:4px}
 .tot b{display:block;font-size:19px}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;border:0;border-radius:0;color:var(--mu)}nav button.on{color:var(--ac);font-weight:700}
+nav button{flex:1;padding:10px 2px;font-size:14px;border:0;border-radius:0;color:var(--mu)}nav button.on{color:var(--ac);font-weight:700}
+.grid{display:grid;grid-template-columns:24px 1fr 64px 56px 44px;gap:6px;align-items:center;margin-top:6px}.grid input{margin:0;padding:8px 4px;text-align:center}.grid button{padding:0}
+.warn{border:2px solid var(--ac)}
 dialog{width:min(94vw,460px);max-height:88vh;border:0;border-radius:16px;background:var(--card);color:var(--tx);padding:16px}
 dialog::backdrop{background:#0008}
 #reader{width:100%;margin:8px 0}
@@ -43,7 +45,7 @@ const KEY='miplato-v1';
 const MEALS=['Desayuno','Comida','Cena','Snacks'];
 const BASICS='Arroz blanco crudo,360,7,79,0.7;Arroz cocido,130,2.7,28,0.3;Pasta cruda,360,12,73,1.5;Pasta cocida,155,5.5,31,0.9;Pan blanco,265,9,49,3.2;Pan integral,250,12,43,3.5;Avena (copos),375,13,60,7;Patata cruda,77,2,17,0.1;Pechuga de pollo cruda,110,23,0,1.5;Ternera magra cruda,135,21,0,5;Lomo de cerdo crudo,145,21,0,6;Pavo (pechuga) crudo,105,23,0,1;Salmón crudo,208,20,0,13;Merluza cruda,75,17,0,1;Atún al natural (escurrido),110,25,0,1;Huevo entero,145,12.5,0.7,10;Clara de huevo,48,11,0.7,0.2;Leche entera,63,3.2,4.7,3.6;Leche semidesnatada,46,3.3,4.8,1.6;Yogur natural,62,3.5,4.7,3.3;Queso fresco,175,12,3,13;Queso curado,400,26,1,32;Lentejas cocidas,115,9,20,0.4;Garbanzos cocidos,160,9,27,2.6;Plátano,89,1.1,23,0.3;Manzana,52,0.3,14,0.2;Naranja,47,0.9,12,0.1;Fresas,32,0.7,7.7,0.3;Tomate,18,0.9,3.9,0.2;Lechuga,15,1.4,2.9,0.2;Cebolla,40,1.1,9,0.1;Zanahoria,41,0.9,10,0.2;Brócoli,34,2.8,7,0.4;Calabacín,17,1.2,3,0.3;Pimiento rojo,31,1,6,0.3;Aguacate,160,2,9,15;Aceite de oliva,884,0,0,100;Almendras,580,21,22,50;Nueces,654,15,14,65;Azúcar,400,0,100,0'.split(';').map((l,i)=>{const [name,kcal,p,c,f]=l.split(',');return {id:'b'+i,name,brand:'básico, aprox.',n:{kcal:+kcal,p:+p,c:+c,f:+f}}});
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-const empty=()=>({foods:[],diary:{},recipes:[],shop:[],goal:0});
+const empty=()=>({foods:[],diary:{},recipes:[],shop:[],goal:0,routines:[],workouts:[]});
 let db=empty(), tab='dia', day=iso(new Date()), scanner=null;
 try{db=Object.assign(empty(),JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 
@@ -62,9 +64,9 @@ const macros=t=>`${R(t.kcal)} kcal · P ${R(t.p)} · C ${R(t.c)} · G ${R(t.f)}`
 
 /* ---------- pantallas ---------- */
 function render(){
-  $('#nav').innerHTML=[['dia','Diario'],['rec','Recetas'],['com','Compra'],['dat','Datos']]
+  $('#nav').innerHTML=[['dia','Diario'],['rec','Recetas'],['com','Compra'],['gym','Entreno'],['dat','Datos']]
     .map(([k,l])=>`<button class="${tab==k?'on':''}" data-a="tab" data-v="${k}">${l}</button>`).join('');
-  $('#app').innerHTML={dia:vDay,rec:vRec,com:vShop,dat:vData}[tab]();
+  $('#app').innerHTML={dia:vDay,rec:vRec,com:vShop,gym:vGym,dat:vData}[tab]();
 }
 function vDay(){
   const list=db.diary[day]||[], t=total(list);
@@ -227,6 +229,101 @@ async function exportData(){
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
 }
 
+/* ---------- entreno ---------- */
+let gym=null; // {rid,date} del entreno abierto
+const filled=r=>r&&num(r.reps)>0;
+const sessions=(rid,before)=>db.workouts.filter(w=>w.rid==rid&&w.date<before&&w.ex.some(e=>e.sets.some(filled))).sort((a,b)=>a.date.localeCompare(b.date));
+function progress(rid,date){let n=0;const l=sessions(rid,date);for(let i=l.length-1;i>=0&&!l[i].deload;i--)n++;return n}
+const due=(r,date)=>r.every>0&&progress(r.id,date)>=r.every;
+// último entreno normal (sin descarga) de ese ejercicio antes de la fecha
+function lastOf(name,date){
+  const l=db.workouts.filter(w=>w.date<date&&!w.deload).sort((a,b)=>b.date.localeCompare(a.date));
+  for(const w of l){const e=w.ex.find(x=>norm(x.name)==norm(name)&&x.sets.some(filled));if(e)return {date:w.date,sets:e.sets.filter(filled)}}
+  return null;
+}
+const session=()=>db.workouts.find(w=>w.rid==gym.rid&&w.date==gym.date);
+const isDeload=r=>{const w=session();return w?w.deload:due(r,gym.date)};
+function ensure(r){
+  let w=session();
+  if(!w){w={id:uid(),rid:r.id,name:r.name,date:gym.date,deload:due(r,gym.date),ex:[]};db.workouts.push(w)}
+  return w;
+}
+function exOf(w,name){let e=w.ex.find(x=>norm(x.name)==norm(name));if(!e){e={name,sets:[]};w.ex.push(e)}return e}
+function suggestion(r,x,i,deload){
+  const l=lastOf(x.name,gym.date), prev=l&&(l.sets[i]||l.sets[l.sets.length-1]);
+  const kg=prev&&prev.kg!==''?num(prev.kg):null;
+  return {prev,date:l&&l.date,kg:kg===null?'':(deload?Math.round(kg*r.pct/100*2)/2:kg),reps:deload?x.dReps:(prev?prev.reps:x.reps)};
+}
+function vGym(){
+  const r=gym&&db.routines.find(x=>x.id==gym.rid);
+  if(!r){
+    gym=null;
+    const past=db.workouts.filter(w=>w.ex.some(e=>e.sets.some(filled))).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20);
+    return `<h1>Entreno</h1><button class="pri full" data-a="newrou">+ Nueva rutina</button><br><br>
+    ${db.routines.map(r=>{const t=iso(new Date()),n=progress(r.id,t);return `<div class="card ${due(r,t)?'warn':''}"><h2>${esc(r.name)}</h2>
+      <small>${r.ex.length} ejercicios${r.every?(due(r,t)?' · <b>TOCA DESCARGA</b>':` · ${n} de ${r.every} hasta la descarga`):''}</small>
+      <button class="pri full" data-a="train" data-v="${r.id}">Entrenar</button>
+      <div class="row" style="margin-top:8px"><button data-a="editrou" data-v="${r.id}">Editar</button><button data-a="delrou" data-v="${r.id}">Borrar</button></div></div>`}).join('')||'<p class="mu">Crea una rutina por cada día de entrenamiento (por ejemplo, “Pecho y tríceps”).</p>'}
+    ${past.length?`<div class="card"><h2>Últimos entrenos</h2>${past.map(w=>`<div class="row item" data-a="past" data-v="${w.id}"><span class="grow">${esc(w.name)}${w.deload?' <small>descarga</small>':''}</span><small>${esc(nice(w.date))} ›</small></div>`).join('')}</div>`:''}`;
+  }
+  const deload=isDeload(r), w=session();
+  return `<h1>${esc(r.name)}</h1><button data-a="gymback">‹ Rutinas</button>
+  <input type="date" id="gdate" value="${gym.date}">
+  <div class="card ${deload?'warn':''}"><label class="row"><span class="grow"><b>${deload?'Semana de descarga':'Entreno normal'}</b></span><small>Descarga</small><input type="checkbox" id="gdel" ${deload?'checked':''}></label></div>
+  ${r.ex.map((x,xi)=>{const e=w&&w.ex.find(y=>norm(y.name)==norm(x.name)), sets=e?e.sets:[];
+    const rows=Math.max(deload?x.dSets:x.sets,sets.length), date=suggestion(r,x,0,deload).date;
+    return `<div class="card"><h2>${esc(x.name)}</h2><small>Objetivo: ${deload?x.dSets+' × '+x.dReps:x.sets+' × '+x.reps}${date?' · último: '+esc(nice(date)):''}</small>
+    <div class="grid"><small>#</small><small>Último</small><small>Kg</small><small>Reps</small><span></span>
+    ${Array.from({length:rows},(_,i)=>{const g=suggestion(r,x,i,deload), v=sets[i]||{};
+      return `<small>${i+1}</small><small>${g.prev?esc((g.prev.kg===''?'–':g.prev.kg)+' kg × '+g.prev.reps):'–'}</small>
+      <input inputmode="decimal" data-s="${xi},${i},kg" value="${esc(v.kg)}" placeholder="${g.kg}" aria-label="Kg serie ${i+1}">
+      <input inputmode="numeric" data-s="${xi},${i},reps" value="${esc(v.reps)}" placeholder="${g.reps}" aria-label="Repeticiones serie ${i+1}">
+      <button data-a="tick" data-v="${xi},${i}" aria-label="Hecha como la sugerida">✓</button>`}).join('')}</div>
+    <button class="full" data-a="addset" data-v="${xi}">+ Serie</button></div>`}).join('')}
+  <p class="mu">Se guarda solo mientras escribes. El ✓ rellena la serie con los números en gris.</p>`;
+}
+function setValue(key,field,value){
+  const [xi,i]=key, r=db.routines.find(x=>x.id==gym.rid), e=exOf(ensure(r),r.ex[xi].name);
+  while(e.sets.length<=i)e.sets.push({kg:'',reps:''});
+  e.sets[i][field]=value;save();
+}
+function routineForm(r){
+  const blank=()=>({name:'',sets:3,reps:10,dSets:2,dReps:8});
+  const draw=()=>{
+    open(`<h2>Rutina</h2><input id="gn" placeholder="Nombre (p. ej. Pierna)" value="${esc(r.name)}">
+    <small>Entrenos normales antes de cada descarga (0 = sin descarga)</small><input id="ge" inputmode="numeric" value="${r.every}">
+    <small>Peso en la descarga (% del último; 100 = el mismo)</small><input id="gp" inputmode="numeric" value="${r.pct}">
+    ${r.ex.map((x,i)=>`<div class="item" data-ex="${i}"><div class="row"><input data-k="name" placeholder="Ejercicio" value="${esc(x.name)}"><button data-rm="${i}" aria-label="Quitar">✕</button></div>
+      ${[['Normal','sets','reps'],['Descarga','dSets','dReps']].map(([l,a,b])=>`<div class="row"><small style="width:70px">${l}</small><input data-k="${a}" inputmode="numeric" value="${x[a]}" aria-label="${l}: series"><small>series ×</small><input data-k="${b}" inputmode="numeric" value="${x[b]}" aria-label="${l}: repeticiones"><small>reps</small></div>`).join('')}</div>`).join('')}
+    <button class="full" id="gadd">+ Ejercicio</button><button class="pri full" id="gok">Guardar rutina</button>`);
+    const read=()=>{r.name=$('#gn').value.trim();r.every=R(num($('#ge').value));r.pct=num($('#gp').value)||100;
+      document.querySelectorAll('[data-ex]').forEach(d=>{const x=r.ex[d.dataset.ex];d.querySelectorAll('[data-k]').forEach(el=>{const k=el.dataset.k;x[k]=k=='name'?el.value.trim():R(num(el.value))||1})})};
+    $('#gadd').onclick=()=>{read();r.ex.push(blank());draw()};
+    document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{read();r.ex.splice(b.dataset.rm,1);draw()});
+    $('#gok').onclick=()=>{read();r.ex=r.ex.filter(x=>x.name);if(!r.name||!r.ex.length)return alert('Pon un nombre y al menos un ejercicio.');
+      const i=db.routines.findIndex(x=>x.id==r.id);if(i<0)db.routines.push(r);else db.routines[i]=r;save();close()};
+  };
+  if(!r.ex.length)r.ex.push(blank());
+  onBack=close;draw();
+}
+function gymClick(a,v){
+  if(a=='newrou')routineForm({id:uid(),name:'',every:6,pct:100,ex:[]});
+  else if(a=='editrou')routineForm(structuredClone(db.routines.find(r=>r.id==v)));
+  else if(a=='delrou'){if(confirm('¿Borrar la rutina? Los entrenos hechos se conservan.')){db.routines=db.routines.filter(r=>r.id!=v);save();render()}}
+  else if(a=='train'){gym={rid:v,date:iso(new Date())};render();scrollTo(0,0)}
+  else if(a=='gymback'){gym=null;render()}
+  else if(a=='past'){const w=db.workouts.find(x=>x.id==v);if(!db.routines.some(r=>r.id==w.rid))return alert(w.name+' ('+nice(w.date)+')\n'+w.ex.map(e=>e.name+': '+e.sets.filter(filled).map(t=>(t.kg||0)+'×'+t.reps).join(', ')).join('\n'));gym={rid:w.rid,date:w.date};render();scrollTo(0,0)}
+  else if(a=='tick'){const [xi,i]=v.split(',').map(Number), r=db.routines.find(x=>x.id==gym.rid), g=suggestion(r,r.ex[xi],i,isDeload(r)), cur=(exOf(ensure(r),r.ex[xi].name).sets[i])||{};
+    setValue([xi,i],'kg',cur.kg||String(g.kg));setValue([xi,i],'reps',cur.reps||String(g.reps));render()}
+  else if(a=='addset'){const r=db.routines.find(x=>x.id==gym.rid), x=r.ex[v], e=exOf(ensure(r),x.name), n=Math.max(isDeload(r)?x.dSets:x.sets,e.sets.length);
+    while(e.sets.length<=n)e.sets.push({kg:'',reps:''});save();render()}
+}
+document.addEventListener('input',e=>{if(e.target.dataset.s){const [xi,i,f]=e.target.dataset.s.split(',');setValue([+xi,+i],f,e.target.value.trim())}});
+document.addEventListener('change',e=>{
+  if(e.target.id=='gdate'&&e.target.value){gym.date=e.target.value;render()}
+  if(e.target.id=='gdel'){ensure(db.routines.find(x=>x.id==gym.rid)).deload=e.target.checked;save();render()}
+});
+
 /* ---------- eventos ---------- */
 document.addEventListener('click',ev=>{
   const el=ev.target.closest('[data-a]');if(!el)return;
@@ -253,6 +350,7 @@ document.addEventListener('click',ev=>{
   else if(a=='delshop'){db.shop=db.shop.filter(i=>i.id!=v);save();render()}
   else if(a=='cleardone'){db.shop=db.shop.filter(i=>!i.done);save();render()}
   else if(a=='export')exportData();
+  else gymClick(a,v);
 });
 document.addEventListener('submit',e=>{
   if(e.target.id=='codeForm'){e.preventDefault();stopScan();lookup(e.target.code.value)}
