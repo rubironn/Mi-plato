@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Mi Plato">
+<meta name="apple-mobile-web-app-title" content="MyDaily">
 <link rel="apple-touch-icon" href="icono.png">
-<title>Mi Plato</title>
+<title>MyDaily</title>
 <style>
 :root{--bg:#f4f5f2;--card:#fff;--tx:#1c211d;--mu:#6b736c;--ac:#1f7a4d;--ln:#e2e5df}
 @media(prefers-color-scheme:dark){:root{--bg:#121513;--card:#1d211e;--tx:#eef1ee;--mu:#9aa39b;--ac:#4cc38a;--ln:#2e342f}}
@@ -38,6 +38,8 @@ nav button{flex:1;padding:10px 2px;font-size:14px;border:0;border-radius:0;color
 .vacio{height:64px;display:grid;place-items:center;font-size:12px;color:var(--mu)}.fin{color:#b0413e}.hoy{font-weight:700;border:1px dashed var(--ac)}
 .bar{position:fixed;left:0;right:0;bottom:calc(45px + env(safe-area-inset-bottom));display:flex;background:var(--bg);border-top:1px solid var(--ln)}.bar button{flex:1;border:0;background:transparent}
 nav[hidden]{display:none}
+.cam{position:relative;border-radius:14px;overflow:hidden;background:#000}.cam video{display:block;width:100%;height:260px;object-fit:cover}.cam i{position:absolute;left:8%;right:8%;top:50%;height:2px;background:#f0332b}
+.photo{display:block;text-align:center;border:1px solid var(--ln);border-radius:10px;padding:10px;margin:8px 0;background:var(--card)}
 .sw{position:relative;overflow:hidden;border-top:1px solid var(--ln);margin-top:8px;touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .front{position:relative;padding:8px 0 0;transition:transform .18s}.trash{position:absolute;right:0;top:6px;bottom:0;width:0;min-height:0;padding:0;border:0;background:#f0332b;color:#fff;overflow:hidden;transition:width .18s}
 .drag .front,.drag .trash{transition:none}
@@ -65,7 +67,7 @@ dialog::backdrop{background:#0008}
 <nav id="nav"></nav>
 <dialog id="dlg"></dialog>
 <div id="toast" hidden><span>¡Eliminado!</span><button data-a="undo">Deshacer</button></div>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/barcode-detector@3/dist/iife/ponyfill.min.js"></script>
 <script>
 const KEY='miplato-v1';
 const MEALS=['Desayuno','Comida','Merienda','Cena','Entrehoras'];
@@ -238,7 +240,7 @@ function remove(id){
 
 /* ---------- pantallas a pantalla completa ---------- */
 let stack=[], D={}, scanner=null;
-function stopScan(){const s=scanner;scanner=null;if(s)s.stop().then(()=>s.clear()).catch(()=>{})}
+function stopScan(){const s=scanner;scanner=null;if(s)s.stop()}
 function screen(title,html,acts={},ok){
   stopScan();const d=$('#dlg');D=acts;if(ok)D.ok=ok;
   d.innerHTML=`<div class="row top"><button data-d="back" aria-label="Atrás">‹</button><b class="grow">${title}</b>${ok?'<button class="pri" data-d="ok" aria-label="Guardar">✓</button>':'<span style="width:44px"></span>'}</div>${html}`;
@@ -364,12 +366,44 @@ function scanScreen(then){
     }catch(e){if(msg.isConnected)msg.textContent='No se ha podido consultar. Revisa la conexión.'}
   }
   $('#codeForm').onsubmit=e=>{e.preventDefault();stopScan();lookup(e.target.code.value)};
-  if(!window.Html5Qrcode){msg.textContent='No se ha cargado el lector. Revisa la conexión y recarga.';return}
-  const F=Html5QrcodeSupportedFormats;
-  const s=new Html5Qrcode('reader',{formatsToSupport:[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E],verbose:false});scanner=s;
-  s.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:130}},code=>{if(scanner===s){stopScan();lookup(code)}})
-   .then(()=>{if(scanner!==s)s.stop().then(()=>s.clear()).catch(()=>{})})
-   .catch(()=>{if(scanner===s)scanner=null;msg.textContent='No se puede usar la cámara. Da permiso o escribe el código.'});
+  startCamera(code=>{stopScan();lookup(code)});
+}
+const FORMATS=['ean_13','ean_8','upc_a','upc_e'];
+async function makeDetector(){
+  const D=window.BarcodeDetectionAPI?.BarcodeDetector;
+  if(D)return new D({formats:FORMATS});
+  if('BarcodeDetector' in window)return new window.BarcodeDetector({formats:FORMATS});
+  throw new Error('sin lector');
+}
+// cámara en alta resolución; el código entra solo en cuanto se lee
+async function startCamera(onCode){
+  const box=$('#reader'),msg=$('#msg');let stream=null,done=false;
+  const me={stop(){done=true;stream?.getTracks().forEach(t=>t.stop());box.innerHTML=''}};
+  scanner=me;
+  box.innerHTML='<div class="cam"><video playsinline muted autoplay></video><i></i></div><label class="full photo">📷 No lo lee: hacer una foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>';
+  const video=box.querySelector('video');
+  let detector;
+  try{detector=await makeDetector()}catch(e){msg.textContent='No se ha cargado el lector. Revisa la conexión y recarga la app.';return}
+  $('#shot')&&($('#shot').onchange=async e=>{const file=e.target.files[0];if(!file)return;msg.textContent='Leyendo la foto…';
+    try{const r=await detector.detect(file);if(r.length){if(msg.isConnected)onCode(r[0].rawValue)}else msg.textContent='No veo el código en la foto. Acércate un poco y evita reflejos.'}
+    catch(x){msg.textContent='No se ha podido leer la foto. Escribe el código.'}});
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(done){stream.getTracks().forEach(t=>t.stop());return}
+    video.srcObject=stream;await video.play();
+    // un poco de zoom ayuda a enfocar sin pegar el móvil al producto
+    const track=stream.getVideoTracks()[0],cap=track.getCapabilities?.();
+    if(cap?.zoom)track.applyConstraints({advanced:[{zoom:Math.min(2,cap.zoom.max)}]}).catch(()=>{});
+    msg.textContent='Enfoca el código a unos 15–20 cm';
+    let fails=0;
+    const tick=async()=>{
+      if(done)return;
+      try{const r=await detector.detect(video);fails=0;if(!done&&r.length)return onCode(r[0].rawValue)}
+      catch(e){if(++fails>20){msg.textContent='El lector está fallando. Prueba con la foto o escribe el código.';return}}
+      setTimeout(tick,150);
+    };
+    tick();
+  }catch(e){if(!done)msg.textContent='No se puede usar la cámara. Da permiso, haz una foto o escribe el código.'}
 }
 function foodForm(f,note,done){
   const n=f.n||{};
@@ -505,7 +539,7 @@ function generate(){
   db.shop=db.shop.filter(i=>!i.auto).concat(auto.map(a=>({id:uid(),...a,done:false,auto:true})));save();render();
 }
 async function exportData(){
-  const file=new File([JSON.stringify(db)],'miplato-'+iso(new Date())+'.json',{type:'application/json'});
+  const file=new File([JSON.stringify(db)],'mydaily-'+iso(new Date())+'.json',{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
 }
