@@ -38,11 +38,17 @@ nav button{flex:1;padding:10px 2px;font-size:14px;border:0;border-radius:0;color
 .vacio{height:64px;display:grid;place-items:center;font-size:12px;color:var(--mu)}.fin{color:#b0413e}.hoy{font-weight:700;border:1px dashed var(--ac)}
 .bar{position:fixed;left:0;right:0;bottom:calc(45px + env(safe-area-inset-bottom));display:flex;background:var(--bg);border-top:1px solid var(--ln)}.bar button{flex:1;border:0;background:transparent}
 nav[hidden]{display:none}
+.sw{position:relative;overflow:hidden;border-top:1px solid var(--ln);margin-top:8px;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.front{position:relative;padding:8px 0 0;transition:transform .18s}.trash{position:absolute;right:0;top:6px;bottom:0;width:0;min-height:0;padding:0;border:0;background:#f0332b;color:#fff;overflow:hidden;transition:width .18s}
+.drag .front,.drag .trash{transition:none}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;background:#111;color:#fff;padding:8px 14px;border-radius:10px;z-index:5}
+#toast[hidden]{display:none}#toast button{border:0;background:transparent;color:#7fd4a8}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin-bottom:10px}.trio small{display:block}.trio select,.trio input{text-align:center}
+.val{color:var(--ac)}.top button:disabled{opacity:.4}
 dialog{width:100%;height:100%;max-width:100%;max-height:100%;margin:0;border:0;background:var(--bg);color:var(--tx);padding:env(safe-area-inset-top) 12px 40px}
 .top{position:sticky;top:0;background:var(--bg);padding:10px 0;text-align:center;z-index:2}.top select{margin:0;text-align:center}
 .seg,.tabs{display:flex;gap:4px;margin:10px 0}.seg button,.tabs button{flex:1;border:0;background:transparent;color:var(--mu);padding:8px 2px;font-size:14px}.seg .on,.tabs .on{color:var(--tx);font-weight:700;border-bottom:3px solid var(--ac);border-radius:0}
 .head{text-align:center;font-size:20px}.head label{position:relative}.head input{position:absolute;inset:0;opacity:0;margin:0}
-.week{display:grid;grid-template-columns:repeat(7,1fr);margin:8px 0}.week button{border:0;background:transparent;padding:2px;font-size:13px}.week span{display:block;color:var(--ac)}.week .on{font-weight:800;background:var(--card)}
 .meter{height:7px;border-radius:4px;background:var(--ln);margin-top:6px;overflow:hidden}.meter i{display:block;height:100%}
 .macros{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}big{font-size:24px;font-weight:700}
 button.soft{color:var(--ac);font-weight:600;border-color:transparent;background:color-mix(in srgb,var(--ac) 12%,var(--card))}
@@ -58,6 +64,7 @@ dialog::backdrop{background:#0008}
 <main id="app"></main>
 <nav id="nav"></nav>
 <dialog id="dlg"></dialog>
+<div id="toast" hidden><span>¡Eliminado!</span><button data-a="undo">Deshacer</button></div>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 const KEY='miplato-v1';
@@ -135,15 +142,13 @@ function vAli(){
 }
 function vHoy(){
   const list=db.diary[day]||[], t=total(list), g=goals(), today=iso(new Date());
-  const monday=shift(day,-((new Date(day+'T12:00').getDay()+6)%7));
   const weights=Object.keys(db.weights||{}).sort();
   return `<div class="row head"><button data-a="day" data-v="-1">‹</button><label class="grow"><b>${day==today?'Hoy':esc(nice(day))}</b> ▾<input type="date" id="fdate" value="${day}"></label><button data-a="day" data-v="1">›</button></div>
-  <div class="week">${[...'LMXJVSD'].map((l,i)=>{const d=shift(monday,i);return `<button data-a="goday" data-v="${d}" class="${d==day?'on':''}">${l}<span>${db.diary[d]?.length?'●':'○'}</span></button>`}).join('')}</div>
   <div class="card"><b>Calorías</b><div class="row"><span><big>${R(t.kcal)}</big> / ${g.kcal}</span><span><b>${R(g.kcal-t.kcal)}</b> <small>restan</small></span></div>${meter(t.kcal,g.kcal,'var(--ac)')}</div>
   <div class="card macros">${MAC.map(([k,l,col])=>`<div><small>${l}</small><br><b>${R(t[k])} g</b> <small>/ ${g[k]}</small>${meter(t[k],g[k],col)}</div>`).join('')}</div>
   ${MEALS.map((m,mi)=>{const l=list.filter(e=>e.meal==mi), mt=total(l), prev=!l.length&&prevMeal(mi);
     return `<div class="card"><div class="row"><div><h2>${m}</h2>${l.length?`<small>${short(mt)}</small>`:''}</div><b>${l.length?R(mt.kcal):''}</b></div>
-    ${l.map(e=>`<div class="row item" data-a="edit" data-v="${e.id}"><div class="grow">${esc(e.name)}<br><small>${R(e.grams)} g</small></div><span>${R(total([e]).kcal)}</span></div>`).join('')}
+    ${l.map(e=>`<div class="sw"><button class="trash" data-a="del" data-v="${e.id}" aria-label="Borrar">🗑</button><div class="row front" data-a="edit" data-v="${e.id}"><div class="grow">${esc(e.name)}<br><small>${R(e.grams)} g</small></div><span>${R(total([e]).kcal)}</span></div></div>`).join('')}
     ${prev?`<button class="link" data-a="repeat" data-v="${mi}">↻ Repetir la del ${esc(nice(prev.d))}: ${esc(prev.l[0].name)}${prev.l.length>1?' y '+(prev.l.length-1)+' más':''}</button>`:''}
     <div class="row" style="margin-top:8px"><button class="soft grow" data-a="add" data-v="${mi}">Registrar alimento</button>${l.length?`<button data-a="savemeal" data-v="${mi}" aria-label="Guardar como comida">💾</button>`:''}</div></div>`}).join('')}
   <div class="card" data-a="sub" data-v="pro"><div class="row"><b>Peso</b><span>${weights.length?db.weights[weights.at(-1)]+' kg':'Registrar'} ›</span></div></div>
@@ -161,9 +166,74 @@ function vPro(){
   ${ks.slice(-8).reverse().map(d=>`<div class="row item"><span class="grow">${esc(nice(d))}</span><b>${w[d]} kg</b><button data-a="delw" data-v="${d}" aria-label="Borrar">✕</button></div>`).join('')}</div>`;
 }
 function vAju(){
-  return `<div class="card"><h2>Objetivos diarios</h2>${[['kcal','Calorías'],['c','Carbohidratos (g)'],['f','Grasas (g)'],['p','Proteínas (g)']].map(([k,l])=>`<small>${l}</small><input data-goal="${k}" inputmode="numeric" value="${goals()[k]}">`).join('')}</div>
+  const g=goals(), pc=pcts();
+  return `<div class="card"><h2>Calorías y macros</h2>
+  <div class="row item"><span class="grow">Calorías</span><input class="g" data-kcal inputmode="numeric" value="${g.kcal}" aria-label="Calorías"></div>
+  ${ORDER.map(([k,l,col])=>`<div class="row item" data-a="macros"><span class="grow"><b style="color:${col}">${l}</b> <small>${g[k]} g</small></span><span class="val">${Math.round(pc[k])}% ›</span></div>`).join('')}</div>
   <div class="card"><h2>Copia de seguridad</h2><small>Guarda toda la app: comida, entrenos y compra. Tus datos solo están en este móvil.</small>
   <button class="pri full" data-a="export">Guardar copia</button><label class="mu">Restaurar una copia<input type="file" id="imp" accept=".json,application/json"></label></div>`;
+}
+
+/* ---------- objetivos ---------- */
+const ORDER=[['c','Carbohidratos','#1c9c8f'],['p','Proteínas','#d98a1f'],['f','Grasas','#7b4fb0']];
+const KC={c:4,p:4,f:9}; // kcal por gramo
+function pcts(){const g=goals();if(g.pct)return g.pct;const o={};for(const k in KC)o[k]=Math.round(g[k]*KC[k]*100/g.kcal);return o}
+function byPct(kcal,pct){const o={kcal,pct:{...pct}};for(const k in KC)o[k]=Math.round(kcal*pct[k]/100/KC[k]);return o}
+function macroScreen(){
+  const st={mode:'pct',kcal:goals().kcal,pct:{...pcts()},gr:{c:goals().c,p:goals().p,f:goals().f}};
+  const kcalG=()=>Object.keys(KC).reduce((a,k)=>a+st.gr[k]*KC[k],0);
+  const sum=()=>Math.round(ORDER.reduce((a,[k])=>a+st.pct[k],0));
+  const toGrams=()=>{const o=byPct(st.kcal,st.pct);for(const k in KC)st.gr[k]=o[k]};
+  const toPct=()=>{st.kcal=Math.round(kcalG())||st.kcal;for(const k in KC)st.pct[k]=Math.round(st.gr[k]*KC[k]*100/st.kcal)};
+  const options=v=>[...new Set([...Array.from({length:21},(_,i)=>i*5),Math.round(v)])].sort((a,b)=>a-b).map(x=>`<option value="${x}" ${x==Math.round(v)?'selected':''}>${x} %</option>`).join('');
+  function paint(){
+    const pm=st.mode=='pct';
+    screen('Meta de calorías y macros',`<div class="tabs"><button class="${pm?'on':''}" data-d="mode" data-v="pct">%</button><button class="${pm?'':'on'}" data-d="mode" data-v="g">Gramos</button></div>
+    <div class="trio">${ORDER.map(([k,l,col])=>`<div><b style="color:${col}">${l}</b><small id="s-${k}">${pm?byPct(st.kcal,st.pct)[k]+' g':Math.round(st.gr[k]*KC[k]*100/(kcalG()||1))+' %'}</small>
+    ${pm?`<select data-m="${k}" aria-label="${l}">${options(st.pct[k])}</select>`:`<input data-m="${k}" inputmode="numeric" value="${st.gr[k]}" aria-label="${l}">`}</div>`).join('')}</div>
+    <div class="card" id="mt"></div>`,{mode:v=>{if(v==st.mode)return;if(v=='g')toGrams();else toPct();st.mode=v;paint()}},
+    ()=>{ if(st.mode=='pct'){if(sum()!=100)return;db.goals=byPct(st.kcal,st.pct)}
+      else{const k=Math.round(kcalG());if(!k)return;db.goals={kcal:k,...st.gr};db.goals.pct={};for(const x in KC)db.goals.pct[x]=st.gr[x]*KC[x]*100/k}
+      save();back()});
+    const foot=()=>{const bad=st.mode=='pct'&&sum()!=100;
+      $('#mt').innerHTML=st.mode=='pct'?`<div class="row"><span>% total</span><b style="color:${bad?'#c0392b':'var(--ac)'}">${sum()} %</b></div><small>Los macronutrientes deben sumar 100 %</small>`
+        :`<div class="row"><span>Calorías totales</span><b>${Math.round(kcalG())} kcal</b></div><small>Se calculan solas a partir de los gramos</small>`;
+      $('#dlg [data-d=ok]').disabled=bad};
+    document.querySelectorAll('[data-m]').forEach(el=>el.oninput=el.onchange=()=>{const k=el.dataset.m;
+      if(st.mode=='pct'){st.pct[k]=+el.value;$('#s-'+k).textContent=byPct(st.kcal,st.pct)[k]+' g'}
+      else{st.gr[k]=R(num(el.value));ORDER.forEach(([x])=>$('#s-'+x).textContent=Math.round(st.gr[x]*KC[x]*100/(kcalG()||1))+' %')}
+      foot()});
+    foot();
+  }
+  go(paint);
+}
+
+/* ---------- deslizar para borrar ---------- */
+let sw=null, swiped=0, undo=null, toastTimer;
+const slide=(row,x)=>{row.querySelector('.front').style.transform=`translateX(${x}px)`;row.querySelector('.trash').style.width=Math.max(0,-x-6)+'px';row.dataset.x=x};
+document.addEventListener('pointerdown',e=>{
+  const row=e.target.closest('.sw');
+  document.querySelectorAll('.sw').forEach(r=>{if(r!=row&&+r.dataset.x)slide(r,0)});
+  sw=row&&!e.target.closest('.trash')?{row,x:e.clientX,y:e.clientY,base:+row.dataset.x||0,on:false,dx:0}:null;
+});
+document.addEventListener('pointermove',e=>{
+  if(!sw)return;const mx=e.clientX-sw.x,my=e.clientY-sw.y;
+  if(!sw.on){if(Math.abs(my)>10&&Math.abs(my)>Math.abs(mx)){sw=null;return}if(Math.abs(mx)<10)return;sw.on=true;sw.row.classList.add('drag')}
+  sw.dx=Math.min(0,sw.base+mx);slide(sw.row,sw.dx);
+});
+function endSwipe(cancel){
+  const s=sw;sw=null;if(!s||!s.on)return;swiped=Date.now();s.row.classList.remove('drag');
+  if(!cancel&&-s.dx>s.row.offsetWidth*.55){slide(s.row,-s.row.offsetWidth);setTimeout(()=>remove(s.row.querySelector('.front').dataset.v),150)}
+  else slide(s.row,!cancel&&s.dx<-40?-72:0);
+}
+document.addEventListener('pointerup',()=>endSwipe(false));
+document.addEventListener('pointercancel',()=>endSwipe(true));
+// un arrastre no debe abrir la entrada
+document.addEventListener('click',e=>{if(e.target.closest('.sw .front')&&(Date.now()-swiped<350||+e.target.closest('.sw').dataset.x)){e.stopPropagation();const r=e.target.closest('.sw');if(Date.now()-swiped>=350)slide(r,0)}},true);
+function remove(id){
+  const date=day,list=db.diary[date]||[],i=list.findIndex(e=>e.id==id);if(i<0)return;
+  undo={date,i,e:list.splice(i,1)[0]};save();render();
+  const t=$('#toast');t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,4000);
 }
 
 /* ---------- pantallas a pantalla completa ---------- */
@@ -447,8 +517,10 @@ document.addEventListener('click',ev=>{
   if(a=='tab'){tab=v;gym=null;panel='';month=iso(new Date()).slice(0,7);if(v=='ali'){sub='hoy';day=iso(new Date())}render();if(v=='gym')showDay();else scrollTo(0,0)}
   else if(a=='sub'){sub=v;render();scrollTo(0,0)}
   else if(a=='day'){day=shift(day,+v);render()}
-  else if(a=='goday'){day=v;render()}
   else if(a=='add')addTo(+v);
+  else if(a=='del')remove(v);
+  else if(a=='undo'){if(undo){(db.diary[undo.date]=db.diary[undo.date]||[]).splice(undo.i,0,undo.e);undo=null;save();render()}$('#toast').hidden=true}
+  else if(a=='macros')macroScreen();
   else if(a=='plus'){const h=new Date().getHours();addTo(h<12?0:h<16?1:h<20?2:3)}
   else if(a=='repeat'){log(+v,prevMeal(+v).l);render()}
   else if(a=='edit'){const e=list.find(x=>x.id==v);const food=db.foods.find(f=>f.name==e.name);
@@ -469,7 +541,7 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('change',e=>{
   if(e.target.dataset.c){db.shop.find(i=>i.id==e.target.dataset.c).done=e.target.checked;save();render()}
-  if(e.target.dataset.goal){db.goals={...goals(),[e.target.dataset.goal]:R(num(e.target.value))};save()}
+  if(e.target.matches('[data-kcal]')){const k=R(num(e.target.value));if(k){db.goals=byPct(k,pcts());save()}render()}
   if(e.target.id=='fdate'&&e.target.value){day=e.target.value;render()}
   if(e.target.id=='imp'&&e.target.files[0])e.target.files[0].text().then(t=>{
     try{const j=JSON.parse(t);if(!Array.isArray(j.foods)||!Array.isArray(j.recipes)||!Array.isArray(j.shop)||typeof j.diary!='object')throw 0;
